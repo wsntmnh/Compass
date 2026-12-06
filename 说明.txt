@@ -1,0 +1,12 @@
+指南针 Compass — iOS 指南针 App
+
+版本：1.0.0 (build 1)
+Bundle ID：com.shidongliang.compass
+显示名：指南针
+
+功能：罗盘表盘（真北/磁北）、方向读数（度数 + 十六方位）、
+经纬度、海拔、地理位置（逆地理编码地址）、定位/方向精度、
+磁偏角、指南针校准提示。全部使用系统 CoreLocation，数据不离开设备。
+
+安装：未签名 IPA，用 Sideloadly / AltStore 以 Apple ID 自签安装。
+首次打开会请求“使用 App 期间”位置权限。
