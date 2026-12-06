@@ -1,12 +1,18 @@
-// CompassDial.swift — rotating compass rose (Canvas) + fixed north marker.
+// CompassDial.swift — rotating compass rose (Canvas) + fixed north marker,
+// sharing the same dial with the level bubble in the center.
 // The dial rotates by -heading so the current heading is always at the top,
 // like the iOS Compass app. Ticks every 1°, medium every 15°, major every 30°,
 // degree numbers every 30°, cardinal labels every 45°.
 import SwiftUI
+import CoreMotion
 
 struct CompassDial: View {
     /// Current heading in degrees (0 = north). Nil while waiting for a fix.
     var heading: Double?
+    /// Gravity vector (device coordinates) driving the level bubble.
+    var gravity: CMAcceleration
+    /// True when the phone is level (< 1° tilt).
+    var isLevel: Bool
 
     // Unwrapped heading: accumulates the (normalized) delta so crossing
     // 0°/360° does not make the dial spin 359° the other way.
@@ -29,23 +35,8 @@ struct CompassDial: View {
                     Spacer()
                 }
                 .frame(width: size, height: size)
-                // center readout
-                VStack(spacing: 2) {
-                    if let h = heading {
-                        Text("\(Int(h.rounded()))°")
-                            .font(.system(size: 44, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                        Text(LocationManager.shortDirectionName(for: h))
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("—°")
-                            .font(.system(size: 44, weight: .bold, design: .rounded))
-                        Text("等待方向…")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                // level bubble in the center — shares this dial with the compass
+                levelBubble
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -63,6 +54,27 @@ struct CompassDial: View {
                 smoothHeading += delta
                 lastHeading = newHeading
             }
+        }
+    }
+
+    /// The bubble moves toward the high side (opposite gravity), capped so it
+    /// stays inside the center area and clear of the cardinal labels.
+    private var levelBubble: some View {
+        let bubbleR: CGFloat = 22
+        let maxOff: CGFloat = 80
+        let ox = CGFloat(-gravity.x) * maxOff
+        let oy = CGFloat(gravity.y) * maxOff
+        return ZStack {
+            Circle()
+                .stroke(isLevel ? Color.green : Color.primary.opacity(0.4), lineWidth: 1.5)
+                .frame(width: bubbleR * 2, height: bubbleR * 2)
+            Circle()
+                .fill(Color.white)
+                .frame(width: bubbleR * 2, height: bubbleR * 2)
+                .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                .offset(x: ox, y: oy)
+                .animation(.linear(duration: 0.1), value: gravity.x)
+                .animation(.linear(duration: 0.1), value: gravity.y)
         }
     }
 
