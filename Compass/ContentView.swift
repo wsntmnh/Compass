@@ -6,48 +6,61 @@ import CoreLocation
 
 struct ContentView: View {
     @StateObject private var loc = LocationManager()
+    @StateObject private var level = LevelManager()
+    @State private var page = 0
     @State private var toast: String?
     @State private var toastGen = 0
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    dialSection
-                    northSection
-                    coordinatesSection
-                    locationSection
-                    accuracySection
-                    if loc.needsCalibration, loc.heading != nil {
-                        calibrationBanner
+            TabView(selection: $page) {
+                // Page 1: compass (like the system Compass app; swipe left for the level)
+                ScrollView {
+                    VStack(spacing: 20) {
+                        dialSection
+                        northSection
+                        coordinatesSection
+                        locationSection
+                        accuracySection
+                        if loc.needsCalibration, loc.heading != nil {
+                            calibrationBanner
+                        }
+                        if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
+                            permissionBanner
+                        }
                     }
-                    if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
-                        permissionBanner
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
+                }
+                .overlay(alignment: .bottom) {
+                    if let toast = toast {
+                        Text(toast)
+                            .font(.footnote)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                            .padding(.bottom, 20)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .tag(0)
+
+                // Page 2: level （水平仪）
+                LevelView(level: level)
+                    .tag(1)
             }
-            .navigationTitle("指南针")
+            .tabViewStyle(.page(indexDisplayMode: .automatic))
+            .navigationTitle(page == 0 ? "指南针" : "水平仪")
             .navigationBarTitleDisplayMode(.inline)
-            .overlay(alignment: .bottom) {
-                if let toast = toast {
-                    Text(toast)
-                        .font(.footnote)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-                        .padding(.bottom, 20)
-                }
-            }
             .onAppear {
                 loc.requestAuthorization()
                 loc.start()
+                level.start()
             }
             .onDisappear {
                 loc.stop()
+                level.stop()
             }
         }
     }
@@ -110,17 +123,29 @@ struct ContentView: View {
 
     private var coordinatesSection: some View {
         VStack(spacing: 10) {
-            sectionTitle("经纬度", icon: "location.fill")
+            HStack {
+                Image(systemName: "location.fill")
+                    .foregroundStyle(.indigo)
+                Text("经纬度")
+                    .font(.headline)
+                Spacer()
+                if let coord = loc.location?.coordinate {
+                    Button {
+                        UIPasteboard.general.string = combinedCoordinatesText(coord, altitude: loc.location?.altitude ?? 0)
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showToast("经纬度、海拔已复制")
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .foregroundStyle(.indigo)
+                    }
+                }
+            }
             if let coord = loc.location?.coordinate {
-                let allText = combinedCoordinatesText(coord, altitude: loc.location?.altitude ?? 0)
-                copyableRow("纬度", value: LocationManager.formatLatitude(coord.latitude),
-                            copyText: allText, toastMessage: "经纬度、海拔已复制")
+                infoRow("纬度", value: LocationManager.formatLatitude(coord.latitude))
                 Divider()
-                copyableRow("经度", value: LocationManager.formatLongitude(coord.longitude),
-                            copyText: allText, toastMessage: "经纬度、海拔已复制")
+                infoRow("经度", value: LocationManager.formatLongitude(coord.longitude))
                 Divider()
-                copyableRow("海拔", value: altitudeText,
-                            copyText: allText, toastMessage: "经纬度、海拔已复制")
+                infoRow("海拔", value: altitudeText)
             } else {
                 Text("正在定位…")
                     .foregroundStyle(.secondary)
@@ -140,7 +165,23 @@ struct ContentView: View {
 
     private var locationSection: some View {
         VStack(spacing: 10) {
-            sectionTitle("地理位置", icon: "mappin.and.ellipse")
+            HStack {
+                Image(systemName: "mappin.and.ellipse")
+                    .foregroundStyle(.indigo)
+                Text("地理位置")
+                    .font(.headline)
+                Spacer()
+                if !loc.address.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = loc.address
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showToast("地理位置已复制")
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .foregroundStyle(.indigo)
+                    }
+                }
+            }
             if loc.address.isEmpty {
                 HStack {
                     Text(loc.location == nil ? "正在定位…" : "正在解析地址…")
@@ -231,28 +272,6 @@ struct ContentView: View {
             Text(value)
                 .monospacedDigit()
         }
-    }
-
-    /// Tappable lat/long/altitude row: copies all three values to the clipboard.
-    private func copyableRow(_ label: String, value: String, copyText: String, toastMessage: String) -> some View {
-        Button {
-            UIPasteboard.general.string = copyText
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showToast(toastMessage)
-        } label: {
-            HStack {
-                Text(label)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(value)
-                    .foregroundStyle(.primary)
-                    .monospacedDigit()
-                Image(systemName: "doc.on.doc")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     /// "北纬 32.123456°\n东经 118.123456°\n海拔 45 米" — the combined clipboard text.
