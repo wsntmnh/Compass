@@ -112,13 +112,15 @@ struct ContentView: View {
         VStack(spacing: 10) {
             sectionTitle("经纬度", icon: "location.fill")
             if let coord = loc.location?.coordinate {
+                let allText = combinedCoordinatesText(coord, altitude: loc.location?.altitude ?? 0)
                 copyableRow("纬度", value: LocationManager.formatLatitude(coord.latitude),
-                            copyText: String(format: "%.6f", coord.latitude))
+                            copyText: allText, toastMessage: "经纬度、海拔已复制")
                 Divider()
                 copyableRow("经度", value: LocationManager.formatLongitude(coord.longitude),
-                            copyText: String(format: "%.6f", coord.longitude))
+                            copyText: allText, toastMessage: "经纬度、海拔已复制")
                 Divider()
-                infoRow("海拔", value: altitudeText)
+                copyableRow("海拔", value: altitudeText,
+                            copyText: allText, toastMessage: "经纬度、海拔已复制")
             } else {
                 Text("正在定位…")
                     .foregroundStyle(.secondary)
@@ -231,12 +233,12 @@ struct ContentView: View {
         }
     }
 
-    /// Tappable lat/long row: copies the decimal coordinate to the clipboard.
-    private func copyableRow(_ label: String, value: String, copyText: String) -> some View {
+    /// Tappable lat/long/altitude row: copies all three values to the clipboard.
+    private func copyableRow(_ label: String, value: String, copyText: String, toastMessage: String) -> some View {
         Button {
             UIPasteboard.general.string = copyText
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showToast("\(label)已复制")
+            showToast(toastMessage)
         } label: {
             HStack {
                 Text(label)
@@ -251,6 +253,15 @@ struct ContentView: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    /// "北纬 32.123456°\n东经 118.123456°\n海拔 45 米" — the combined clipboard text.
+    private func combinedCoordinatesText(_ coord: CLLocationCoordinate2D, altitude: Double) -> String {
+        [
+            LocationManager.formatLatitude(coord.latitude),
+            LocationManager.formatLongitude(coord.longitude),
+            String(format: "海拔 %.0f 米", altitude)
+        ].joined(separator: "\n")
     }
 
     private func showToast(_ text: String) {
