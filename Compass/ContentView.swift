@@ -6,6 +6,8 @@ import CoreLocation
 
 struct ContentView: View {
     @StateObject private var loc = LocationManager()
+    @State private var toast: String?
+    @State private var toastGen = 0
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,17 @@ struct ContentView: View {
             }
             .navigationTitle("指南针")
             .navigationBarTitleDisplayMode(.inline)
+            .overlay(alignment: .bottom) {
+                if let toast = toast {
+                    Text(toast)
+                        .font(.footnote)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                        .padding(.bottom, 20)
+                }
+            }
             .onAppear {
                 loc.requestAuthorization()
                 loc.start()
@@ -99,9 +112,11 @@ struct ContentView: View {
         VStack(spacing: 10) {
             sectionTitle("经纬度", icon: "location.fill")
             if let coord = loc.location?.coordinate {
-                infoRow("纬度", value: LocationManager.formatLatitude(coord.latitude))
+                copyableRow("纬度", value: LocationManager.formatLatitude(coord.latitude),
+                            copyText: String(format: "%.6f", coord.latitude))
                 Divider()
-                infoRow("经度", value: LocationManager.formatLongitude(coord.longitude))
+                copyableRow("经度", value: LocationManager.formatLongitude(coord.longitude),
+                            copyText: String(format: "%.6f", coord.longitude))
                 Divider()
                 infoRow("海拔", value: altitudeText)
             } else {
@@ -213,6 +228,40 @@ struct ContentView: View {
             Spacer()
             Text(value)
                 .monospacedDigit()
+        }
+    }
+
+    /// Tappable lat/long row: copies the decimal coordinate to the clipboard.
+    private func copyableRow(_ label: String, value: String, copyText: String) -> some View {
+        Button {
+            UIPasteboard.general.string = copyText
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showToast("\(label)已复制")
+        } label: {
+            HStack {
+                Text(label)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(value)
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Image(systemName: "doc.on.doc")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func showToast(_ text: String) {
+        toastGen += 1
+        let gen = toastGen
+        toast = text
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await MainActor.run {
+                if gen == toastGen { toast = nil }
+            }
         }
     }
 }
