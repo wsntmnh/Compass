@@ -24,13 +24,19 @@ struct CompassDial: View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
             ZStack {
-                dialCanvas(size: size)
+                // dial background turns green when the level bubble is centered
+                if isLevel {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: size, height: size)
+                }
+                dialCanvas(size: size, isLevel: isLevel)
                     .rotationEffect(.degrees(-smoothHeading))
                     .animation(.linear(duration: 0.15), value: smoothHeading)
                 // fixed top marker (does not rotate)
                 VStack(spacing: 0) {
                     Triangle()
-                        .fill(Color.red)
+                        .fill(isLevel ? Color.white : Color.red)
                         .frame(width: 22, height: 14)
                     Spacer()
                 }
@@ -40,6 +46,7 @@ struct CompassDial: View {
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .animation(.easeInOut(duration: 0.25), value: isLevel)
         }
         .onChange(of: heading) { _, newHeading in
             guard let newHeading else { return }
@@ -66,7 +73,7 @@ struct CompassDial: View {
         let oy = CGFloat(gravity.y) * maxOff
         return ZStack {
             Circle()
-                .stroke(isLevel ? Color.green : Color.primary.opacity(0.4), lineWidth: 1.5)
+                .stroke(isLevel ? Color.white : Color.primary.opacity(0.4), lineWidth: 1.5)
                 .frame(width: bubbleR * 2, height: bubbleR * 2)
             Circle()
                 .fill(Color.white)
@@ -78,17 +85,17 @@ struct CompassDial: View {
         }
     }
 
-    private func dialCanvas(size: CGFloat) -> some View {
+    private func dialCanvas(size: CGFloat, isLevel: Bool) -> some View {
         Canvas { context, canvasSize in
             let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
             let radius = min(canvasSize.width, canvasSize.height) / 2
             let outer = radius - 4
 
-            // outer ring
+            // outer ring (white on the green level background)
             var ring = Path()
             ring.addEllipse(in: CGRect(x: center.x - outer, y: center.y - outer,
                                        width: outer * 2, height: outer * 2))
-            context.stroke(ring, with: .color(.secondary.opacity(0.5)), lineWidth: 1)
+            context.stroke(ring, with: .color(isLevel ? .white.opacity(0.7) : .secondary.opacity(0.5)), lineWidth: 1)
 
             // ticks: every 1°
             for deg in 0..<360 {
@@ -103,7 +110,7 @@ struct CompassDial: View {
                 var path = Path()
                 path.move(to: p1)
                 path.addLine(to: p2)
-                let color: Color = deg == 0 ? .red : (isMajor ? .primary : .secondary)
+                let color: Color = isLevel ? .white : (deg == 0 ? .red : (isMajor ? .primary : .secondary))
                 context.stroke(path, with: .color(color), lineWidth: isMajor ? 2 : 1)
             }
 
@@ -113,7 +120,7 @@ struct CompassDial: View {
                 let angle = CGFloat(deg) * .pi / 180
                 let r = outer - 38
                 let pt = CGPoint(x: center.x + r * sin(angle), y: center.y - r * cos(angle))
-                let text = Text("\(deg)").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                let text = Text("\(deg)").font(.system(size: 13, weight: .medium)).foregroundStyle(isLevel ? Color.white : Color.secondary)
                 context.draw(text, at: pt, anchor: .center)
             }
 
@@ -127,7 +134,7 @@ struct CompassDial: View {
                 let isNorth = deg == 0
                 let text = Text(label)
                     .font(.system(size: isNorth ? 22 : 17, weight: .bold))
-                    .foregroundStyle(isNorth ? Color.red : Color.primary)
+                    .foregroundStyle(isLevel ? Color.white : (isNorth ? Color.red : Color.primary))
                 context.draw(text, at: pt, anchor: .center)
             }
         }
