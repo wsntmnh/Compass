@@ -19,7 +19,6 @@ struct ContentView: View {
                     coordinatesSection
                     locationSection
                     accuracySection
-                    LevelView(level: level)
                     if loc.needsCalibration, loc.heading != nil {
                         calibrationBanner
                     }
@@ -56,12 +55,40 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Dial
+    // MARK: - Dial (compass rose + level bubble share this one dial)
 
     private var dialSection: some View {
-        CompassDial(heading: loc.displayHeading)
-            .frame(height: 320)
-            .padding(.top, 8)
+        VStack(spacing: 10) {
+            CompassDial(heading: loc.displayHeading, gravity: level.gravity, isLevel: level.isLevel)
+                .frame(height: 320)
+            // heading readout (moved out of the dial center; the center now holds the level bubble)
+            if let h = loc.displayHeading {
+                HStack(spacing: 10) {
+                    Text("\(Int(h.rounded()))°")
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text(LocationManager.shortDirectionName(for: h))
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text("—°")
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                    Text("等待方向…")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            // level readout
+            if level.isAvailable {
+                Text(level.isLevel && level.isActive ? "水平 0°" : "倾斜 \(Int(level.tiltDegrees.rounded()))°")
+                    .font(.subheadline)
+                    .foregroundStyle(level.isLevel && level.isActive ? .green : .secondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.top, 8)
     }
 
     // MARK: - North mode + heading detail
