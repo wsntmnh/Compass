@@ -1,6 +1,6 @@
 指南针 Compass — iOS 指南针 App
 
-版本：1.0.7 (build 8)
+版本：1.0.8 (build 9)
 Bundle ID：com.shidongliang.compass
 显示名：指南针
 
