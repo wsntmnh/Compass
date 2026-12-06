@@ -1,0 +1,218 @@
+// ContentView.swift — main screen of the Compass （指南针） app.
+// Compass dial + heading readout, then latitude/longitude, altitude,
+// address, accuracy, magnetic/true north and declination.
+import SwiftUI
+import CoreLocation
+
+struct ContentView: View {
+    @StateObject private var loc = LocationManager()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    dialSection
+                    northSection
+                    coordinatesSection
+                    locationSection
+                    accuracySection
+                    if loc.needsCalibration, loc.heading != nil {
+                        calibrationBanner
+                    }
+                    if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
+                        permissionBanner
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .navigationTitle("指南针")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                loc.requestAuthorization()
+                loc.start()
+            }
+            .onDisappear {
+                loc.stop()
+            }
+        }
+    }
+
+    // MARK: - Dial
+
+    private var dialSection: some View {
+        CompassDial(heading: loc.displayHeading)
+            .frame(height: 320)
+            .padding(.top, 8)
+    }
+
+    // MARK: - North mode + heading detail
+
+    private var northSection: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label(loc.isTrueNorth ? "真北" : "磁北", systemImage: "safari.fill")
+                    .font(.headline)
+                Spacer()
+                if let h = loc.heading {
+                    Text("磁北 \(Int(h.magneticHeading.rounded()))°")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if h.trueHeading >= 0 {
+                        Text("真北 \(Int(h.trueHeading.rounded()))°")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+            }
+            if let h = loc.displayHeading {
+                HStack {
+                    Text("方向")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(LocationManager.directionName(for: h))  \(Int(h.rounded()))°")
+                        .font(.headline)
+                        .monospacedDigit()
+                }
+            }
+            if let dec = loc.declination {
+                HStack {
+                    Text("磁偏角")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(String(format: "%@%.1f°", dec >= 0 ? "+" : "−", abs(dec)))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Coordinates
+
+    private var coordinatesSection: some View {
+        VStack(spacing: 10) {
+            sectionTitle("经纬度", icon: "location.fill")
+            if let coord = loc.location?.coordinate {
+                infoRow("纬度", value: LocationManager.formatLatitude(coord.latitude))
+                Divider()
+                infoRow("经度", value: LocationManager.formatLongitude(coord.longitude))
+                Divider()
+                infoRow("海拔", value: altitudeText)
+            } else {
+                Text("正在定位…")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var altitudeText: String {
+        guard let loc = loc.location else { return "—" }
+        return String(format: "%.0f 米", loc.altitude)
+    }
+
+    // MARK: - Geographic location
+
+    private var locationSection: some View {
+        VStack(spacing: 10) {
+            sectionTitle("地理位置", icon: "mappin.and.ellipse")
+            if loc.address.isEmpty {
+                HStack {
+                    Text(loc.location == nil ? "正在定位…" : "正在解析地址…")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if loc.isGeocoding { ProgressView().controlSize(.small) }
+                }
+            } else {
+                Text(loc.address)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Accuracy
+
+    private var accuracySection: some View {
+        VStack(spacing: 10) {
+            sectionTitle("精度", icon: "scope")
+            if let l = loc.location {
+                infoRow("定位精度", value: String(format: "±%.0f 米", l.horizontalAccuracy))
+                Divider()
+                infoRow("海拔精度", value: String(format: "±%.0f 米", l.verticalAccuracy))
+            } else {
+                Text("正在定位…")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let h = loc.heading {
+                Divider()
+                let acc = h.headingAccuracy
+                infoRow("方向精度", value: acc < 0 ? "未校准" : String(format: "±%.0f°", acc))
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Banners
+
+    private var calibrationBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text("指南针需要校准：请拿起手机画 8 字晃动几下，直到方向精度恢复。")
+                .font(.footnote)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var permissionBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "location.slash.fill")
+                .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("未获得位置权限")
+                    .font(.footnote)
+                    .bold()
+                Text("请在“设置 → 隐私与安全性 → 定位服务”中允许指南针使用位置，否则无法显示方向和经纬度。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Helpers
+
+    private func sectionTitle(_ title: String, icon: String) -> some View {
+        HStack {
+            Image(systemName: icon)
+                .foregroundStyle(.indigo)
+            Text(title)
+                .font(.headline)
+            Spacer()
+        }
+    }
+
+    private func infoRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .monospacedDigit()
+        }
+    }
+}
