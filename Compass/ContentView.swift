@@ -7,52 +7,43 @@ import CoreLocation
 struct ContentView: View {
     @StateObject private var loc = LocationManager()
     @StateObject private var level = LevelManager()
-    @State private var page = 0
     @State private var toast: String?
     @State private var toastGen = 0
 
     var body: some View {
         NavigationStack {
-            TabView(selection: $page) {
-                // Page 1: compass (like the system Compass app; swipe left for the level)
-                ScrollView {
-                    VStack(spacing: 20) {
-                        dialSection
-                        northSection
-                        coordinatesSection
-                        locationSection
-                        accuracySection
-                        if loc.needsCalibration, loc.heading != nil {
-                            calibrationBanner
-                        }
-                        if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
-                            permissionBanner
-                        }
+            ScrollView {
+                VStack(spacing: 20) {
+                    dialSection
+                    northSection
+                    coordinatesSection
+                    locationSection
+                    accuracySection
+                    LevelView(level: level)
+                    if loc.needsCalibration, loc.heading != nil {
+                        calibrationBanner
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
-                }
-                .overlay(alignment: .bottom) {
-                    if let toast = toast {
-                        Text(toast)
-                            .font(.footnote)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-                            .padding(.bottom, 20)
+                    if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
+                        permissionBanner
                     }
                 }
-                .tag(0)
-
-                // Page 2: level （水平仪）
-                LevelView(level: level)
-                    .tag(1)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .navigationTitle(page == 0 ? "指南针" : "水平仪")
+            .navigationTitle("指南针")
             .navigationBarTitleDisplayMode(.inline)
+            .overlay(alignment: .bottom) {
+                if let toast = toast {
+                    Text(toast)
+                        .font(.footnote)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                        .padding(.bottom, 20)
+                }
+            }
             .onAppear {
                 loc.requestAuthorization()
                 loc.start()
