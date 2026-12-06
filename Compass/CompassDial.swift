@@ -8,13 +8,19 @@ struct CompassDial: View {
     /// Current heading in degrees (0 = north). Nil while waiting for a fix.
     var heading: Double?
 
+    // Unwrapped heading: accumulates the (normalized) delta so crossing
+    // 0°/360° does not make the dial spin 359° the other way.
+    @State private var smoothHeading: Double = 0
+    @State private var lastHeading: Double?
+    @State private var initialized = false
+
     var body: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
             ZStack {
                 dialCanvas(size: size)
-                    .rotationEffect(.degrees(-(heading ?? 0)))
-                    .animation(.linear(duration: 0.15), value: heading)
+                    .rotationEffect(.degrees(-smoothHeading))
+                    .animation(.linear(duration: 0.15), value: smoothHeading)
                 // fixed top marker (does not rotate)
                 VStack(spacing: 0) {
                     Triangle()
@@ -43,6 +49,20 @@ struct CompassDial: View {
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }
+        .onChange(of: heading) { _, newHeading in
+            guard let newHeading else { return }
+            if !initialized {
+                smoothHeading = newHeading
+                lastHeading = newHeading
+                initialized = true
+            } else if let last = lastHeading {
+                var delta = newHeading - last
+                if delta > 180 { delta -= 360 }
+                if delta < -180 { delta += 360 }
+                smoothHeading += delta
+                lastHeading = newHeading
+            }
         }
     }
 
