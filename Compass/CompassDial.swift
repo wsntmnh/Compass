@@ -66,6 +66,8 @@ struct CompassDial: View {
 
     /// The bubble moves toward the high side (opposite gravity), capped so it
     /// stays inside the center area and clear of the cardinal labels.
+    /// Rendered as a 3D ball: radial gradient lit from the top-left plus a
+    /// specular highlight, so it reads as a sphere rather than a flat disc.
     private var levelBubble: some View {
         let bubbleR: CGFloat = 22
         let maxOff: CGFloat = 80
@@ -76,9 +78,28 @@ struct CompassDial: View {
                 .stroke(isLevel ? Color.white : Color.primary.opacity(0.4), lineWidth: 1.5)
                 .frame(width: bubbleR * 2, height: bubbleR * 2)
             Circle()
-                .fill(Color.white)
+                .fill(
+                    RadialGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: .white, location: 0.0),
+                            .init(color: Color(white: 0.93), location: 0.35),
+                            .init(color: Color(white: 0.78), location: 0.7),
+                            .init(color: Color(white: 0.6), location: 1.0),
+                        ]),
+                        center: UnitPoint(x: 0.35, y: 0.3),
+                        startRadius: 2,
+                        endRadius: bubbleR + 2
+                    )
+                )
                 .frame(width: bubbleR * 2, height: bubbleR * 2)
-                .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                .overlay(
+                    Ellipse()
+                        .fill(Color.white.opacity(0.95))
+                        .frame(width: 12, height: 8)
+                        .offset(x: -8, y: -10)
+                        .blur(radius: 1)
+                )
+                .shadow(color: .black.opacity(0.3), radius: 4, y: 3)
                 .offset(x: ox, y: oy)
                 .animation(.linear(duration: 0.1), value: gravity.x)
                 .animation(.linear(duration: 0.1), value: gravity.y)
