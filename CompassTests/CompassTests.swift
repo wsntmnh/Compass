@@ -29,6 +29,21 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(LocationManager.directionName(for: 359), "北")
     }
 
+    func testRoundedHeadingDegrees() {
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(0), 0)
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(359.6), 0) // never 360
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(359.4), 359)
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(360), 0)
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(90.5), 91)
+        XCTAssertEqual(LocationManager.roundedHeadingDegrees(-1), 359)
+    }
+
+    func testFormatAccuracy() {
+        XCTAssertEqual(LocationManager.formatAccuracy(5), "±5 米")
+        XCTAssertEqual(LocationManager.formatAccuracy(0), "±0 米")
+        XCTAssertEqual(LocationManager.formatAccuracy(-1), "未知") // negative = invalid
+    }
+
     func testFormatLatitude() {
         XCTAssertEqual(LocationManager.formatLatitude(32.123456), "北纬 32.123456°")
         XCTAssertEqual(LocationManager.formatLatitude(-32.5), "南纬 32.500000°")
