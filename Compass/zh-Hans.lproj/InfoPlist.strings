@@ -1,0 +1,2 @@
+CFBundleDisplayName = "指南针";
+NSLocationWhenInUseUsageDescription = "显示方向、经纬度和当前位置";
