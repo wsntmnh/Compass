@@ -26,4 +26,4 @@ Install the unsigned IPA with Sideloadly / AltStore self-signing.
 
 ## Version
 
-1.0.0 (build 1). Bundle ID `com.shidongliang.compass`, display name 指南针.
+1.1.0 (build 10) 正式版. Bundle ID `com.shidongliang.compass`, display name 指南针.
