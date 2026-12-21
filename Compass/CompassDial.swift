@@ -5,14 +5,23 @@
 // degree numbers every 30°, cardinal labels every 45°.
 import SwiftUI
 import CoreMotion
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct CompassDial: View {
     /// Current heading in degrees (0 = north). Nil while waiting for a fix.
     var heading: Double?
     /// Gravity vector (device coordinates) driving the level bubble.
     var gravity: CMAcceleration
-    /// True when the phone is level (< 1° tilt).
+    /// True when the phone is level (< 1° tilt). Only ever true with real
+    /// sensor data, so the green dial cannot appear before the level starts.
     var isLevel: Bool
+    /// True when the level sensor has delivered data; bubble is dimmed until then.
+    var levelReady: Bool = true
+    /// Current interface orientation, so the bubble moves in screen space
+    /// (gravity is in device coordinates, which rotate with the interface).
+    var interfaceOrientation: UIInterfaceOrientation = .portrait
 
     // Unwrapped heading: accumulates the (normalized) delta so crossing
     // 0°/360° does not make the dial spin 359° the other way.
@@ -42,7 +51,7 @@ struct CompassDial: View {
                 }
                 .frame(width: size, height: size)
                 // level bubble in the center — shares this dial with the compass
-                levelBubble
+                levelBubble(size: size)
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -68,11 +77,16 @@ struct CompassDial: View {
     /// stays inside the center area and clear of the cardinal labels.
     /// Rendered as a 3D ball: radial gradient lit from the top-left plus a
     /// specular highlight, so it reads as a sphere rather than a flat disc.
-    private var levelBubble: some View {
-        let bubbleR: CGFloat = 22
-        let maxOff: CGFloat = 80
-        let ox = CGFloat(-gravity.x) * maxOff
-        let oy = CGFloat(gravity.y) * maxOff
+    private func levelBubble(size: CGFloat) -> some View {
+        // Scale with the dial and cap travel so the ball can never reach the
+        // cardinal labels (drawn at outer - 38, ~11 pt half-height): on a
+        // small dial the old fixed 80 pt travel overlapped the 方位字.
+        let bubbleR: CGFloat = min(22, max(12, size * 0.07))
+        let labelRadius = size / 2 - 4 - 38
+        let maxOff = max(0, labelRadius - bubbleR - 14)
+        // Bubble moves toward the high side (opposite gravity), expressed in
+        // screen coordinates for the current interface orientation.
+        let (ox, oy) = bubbleOffset(maxOff: maxOff)
         return ZStack {
             Circle()
                 .stroke(isLevel ? Color.white : Color.primary.opacity(0.4), lineWidth: 1.5)
@@ -95,14 +109,37 @@ struct CompassDial: View {
                 .overlay(
                     Ellipse()
                         .fill(Color.white.opacity(0.95))
-                        .frame(width: 12, height: 8)
-                        .offset(x: -8, y: -10)
+                        .frame(width: bubbleR * 0.55, height: bubbleR * 0.36)
+                        .offset(x: -bubbleR * 0.36, y: -bubbleR * 0.45)
                         .blur(radius: 1)
                 )
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 3)
-                .offset(x: ox, y: oy)
+                .opacity(levelReady ? 1 : 0.25)
+                .offset(x: levelReady ? ox : 0, y: levelReady ? oy : 0)
                 .animation(.linear(duration: 0.1), value: gravity.x)
                 .animation(.linear(duration: 0.1), value: gravity.y)
+        }
+    }
+
+    /// Gravity (device coordinates) -> bubble offset in screen coordinates.
+    /// Device x points right and y up in portrait; the interface rotation
+    /// permutes/flips those axes in landscape and upside-down.
+    private func bubbleOffset(maxOff: CGFloat) -> (CGFloat, CGFloat) {
+        let gx = CGFloat(gravity.x)
+        let gy = CGFloat(gravity.y)
+        switch interfaceOrientation {
+        case .landscapeRight:
+            // Home button right: screen right = device down (-y),
+            // screen down = device left (-x).
+            return (gy * maxOff, gx * maxOff)
+        case .landscapeLeft:
+            // Home button left: screen right = device up (+y),
+            // screen down = device right (+x).
+            return (-gy * maxOff, -gx * maxOff)
+        case .portraitUpsideDown:
+            return (gx * maxOff, -gy * maxOff)
+        default: // portrait / unknown
+            return (-gx * maxOff, gy * maxOff)
         }
     }
 
