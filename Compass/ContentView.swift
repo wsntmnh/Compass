@@ -3,12 +3,16 @@
 // address, accuracy, magnetic/true north and declination.
 import SwiftUI
 import CoreLocation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct ContentView: View {
     @StateObject private var loc = LocationManager()
     @StateObject private var level = LevelManager()
     @State private var toast: String?
     @State private var toastGen = 0
+    @State private var interfaceOrientation: UIInterfaceOrientation = .portrait
 
     var body: some View {
         NavigationStack {
@@ -24,6 +28,8 @@ struct ContentView: View {
                     }
                     if loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted {
                         permissionBanner
+                    } else if let message = loc.locationErrorMessage ?? loc.headingErrorMessage {
+                        locationErrorBanner(message)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -44,9 +50,15 @@ struct ContentView: View {
                 }
             }
             .onAppear {
+                refreshInterfaceOrientation()
                 loc.requestAuthorization()
                 loc.start()
                 level.start()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+                // The window scene's interfaceOrientation can lag the device
+                // notification by a runloop; read it on the next pass.
+                DispatchQueue.main.async { refreshInterfaceOrientation() }
             }
             .onDisappear {
                 loc.stop()
@@ -59,12 +71,15 @@ struct ContentView: View {
 
     private var dialSection: some View {
         VStack(spacing: 10) {
-            CompassDial(heading: loc.displayHeading, gravity: level.gravity, isLevel: level.isLevel)
-                .frame(height: 320)
+            CompassDial(heading: loc.displayHeading, gravity: level.gravity, isLevel: level.isLevel,
+                        levelReady: level.isReady, interfaceOrientation: interfaceOrientation)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 420)
+                .frame(maxWidth: .infinity)
             // heading readout (moved out of the dial center; the center now holds the level bubble)
             if let h = loc.displayHeading {
                 HStack(spacing: 10) {
-                    Text("\(Int(h.rounded()))°")
+                    Text("\(LocationManager.roundedHeadingDegrees(h))°")
                         .font(.system(size: 44, weight: .bold, design: .rounded))
                         .monospacedDigit()
                     Text(LocationManager.shortDirectionName(for: h))
@@ -80,11 +95,19 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            // level readout
-            if level.isAvailable {
-                Text(level.isLevel && level.isActive ? "水平 0°" : "倾斜 \(Int(level.tiltDegrees.rounded()))°")
+            // level readout: no data yet means 未就绪, never a level claim
+            if !level.isAvailable {
+                Text("水平仪不可用")
                     .font(.subheadline)
-                    .foregroundStyle(level.isLevel && level.isActive ? .green : .secondary)
+                    .foregroundStyle(.secondary)
+            } else if !level.isReady {
+                Text("水平仪未就绪…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(level.isLevel ? "水平 0°" : "倾斜 \(Int(level.tiltDegrees.rounded()))°")
+                    .font(.subheadline)
+                    .foregroundStyle(level.isLevel ? .green : .secondary)
                     .monospacedDigit()
             }
         }
@@ -100,12 +123,12 @@ struct ContentView: View {
                     .font(.headline)
                 Spacer()
                 if let h = loc.heading {
-                    Text("磁北 \(Int(h.magneticHeading.rounded()))°")
+                    Text("磁北 \(LocationManager.roundedHeadingDegrees(h.magneticHeading))°")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                     if h.trueHeading >= 0 {
-                        Text("真北 \(Int(h.trueHeading.rounded()))°")
+                        Text("真北 \(LocationManager.roundedHeadingDegrees(h.trueHeading))°")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -117,7 +140,7 @@ struct ContentView: View {
                     Text("方向")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(LocationManager.directionName(for: h))  \(Int(h.rounded()))°")
+                    Text("\(LocationManager.directionName(for: h))  \(LocationManager.roundedHeadingDegrees(h))°")
                         .font(.headline)
                         .monospacedDigit()
                 }
@@ -149,7 +172,7 @@ struct ContentView: View {
                 Spacer()
                 if let coord = loc.location?.coordinate {
                     Button {
-                        UIPasteboard.general.string = combinedCoordinatesText(coord, altitude: loc.location?.altitude ?? 0)
+                        UIPasteboard.general.string = combinedCoordinatesText(coord, altitude: (loc.location?.verticalAccuracy ?? -1) >= 0 ? (loc.location?.altitude ?? 0) : nil)
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         showToast("经纬度、海拔已复制")
                     } label: {
@@ -165,7 +188,7 @@ struct ContentView: View {
                 Divider()
                 infoRow("海拔", value: altitudeText)
             } else {
-                Text("正在定位…")
+                Text(loc.locationErrorMessage ?? "正在定位…")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -175,7 +198,8 @@ struct ContentView: View {
     }
 
     private var altitudeText: String {
-        guard let loc = loc.location else { return "—" }
+        // Negative vertical accuracy means the altitude itself is invalid.
+        guard let loc = loc.location, loc.verticalAccuracy >= 0 else { return "未知" }
         return String(format: "%.0f 米", loc.altitude)
     }
 
@@ -202,14 +226,23 @@ struct ContentView: View {
             }
             if loc.address.isEmpty {
                 HStack {
-                    Text(loc.location == nil ? "正在定位…" : "正在解析地址…")
+                    Text(loc.location == nil ? (loc.locationErrorMessage ?? "正在定位…")
+                         : loc.geocodeFailed ? "地址解析失败，稍后自动重试"
+                         : "正在解析地址…")
                         .foregroundStyle(.secondary)
                     Spacer()
                     if loc.isGeocoding { ProgressView().controlSize(.small) }
                 }
             } else {
-                Text(loc.address)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc.address)
+                    if loc.geocodeFailed {
+                        Text("地址更新失败，以上可能已过期")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(14)
@@ -222,11 +255,11 @@ struct ContentView: View {
         VStack(spacing: 10) {
             sectionTitle("精度", icon: "scope")
             if let l = loc.location {
-                infoRow("定位精度", value: String(format: "±%.0f 米", l.horizontalAccuracy))
+                infoRow("定位精度", value: LocationManager.formatAccuracy(l.horizontalAccuracy))
                 Divider()
-                infoRow("海拔精度", value: String(format: "±%.0f 米", l.verticalAccuracy))
+                infoRow("海拔精度", value: LocationManager.formatAccuracy(l.verticalAccuracy))
             } else {
-                Text("正在定位…")
+                Text(loc.locationErrorMessage ?? "正在定位…")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -247,6 +280,17 @@ struct ContentView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text("指南针需要校准：请拿起手机画 8 字晃动几下，直到方向精度恢复。")
+                .font(.footnote)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func locationErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "location.slash.fill")
+                .foregroundStyle(.orange)
+            Text(message)
                 .font(.footnote)
         }
         .padding(12)
@@ -293,12 +337,20 @@ struct ContentView: View {
     }
 
     /// "北纬 32.123456°\n东经 118.123456°\n海拔 45 米" — the combined clipboard text.
-    private func combinedCoordinatesText(_ coord: CLLocationCoordinate2D, altitude: Double) -> String {
+    private func combinedCoordinatesText(_ coord: CLLocationCoordinate2D, altitude: Double?) -> String {
         [
             LocationManager.formatLatitude(coord.latitude),
             LocationManager.formatLongitude(coord.longitude),
-            String(format: "海拔 %.0f 米", altitude)
+            altitude.map { String(format: "海拔 %.0f 米", $0) } ?? "海拔 未知"
         ].joined(separator: "\n")
+    }
+
+    /// Follow the interface orientation so heading (and the level bubble)
+    /// stay referenced to the top of the screen in landscape / on iPad.
+    private func refreshInterfaceOrientation() {
+        guard let orientation = LocationManager.currentInterfaceOrientation() else { return }
+        interfaceOrientation = orientation
+        loc.updateHeadingOrientation(interfaceOrientation: orientation)
     }
 
     private func showToast(_ text: String) {
