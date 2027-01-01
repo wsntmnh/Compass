@@ -1,0 +1,33 @@
+name: Build FreebieRadar IPA (unsigned)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project FreebieRadar-iOS/FreebieRadar.xcodeproj \
+            -scheme FreebieRadar -configuration Release -sdk iphoneos \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package Payload
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/FreebieRadar.app build/Payload/
+          /usr/bin/plutil -remove CFBundleLocalizations build/Payload/FreebieRadar.app/Info.plist 2>/dev/null || true
+          /usr/bin/plutil -insert CFBundleLocalizations -xml '<array><string>zh-Hans</string><string>en</string></array>' build/Payload/FreebieRadar.app/Info.plist
+          cd build && zip -qr FreebieRadar-unsigned.ipa Payload && ls -lh FreebieRadar-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreebieRadar-unsigned-ipa
+          path: build/FreebieRadar-unsigned.ipa
+          retention-days: 30
